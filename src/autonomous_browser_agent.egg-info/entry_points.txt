@@ -1,0 +1,2 @@
+[console_scripts]
+ab-agent = ab_agent.main:main

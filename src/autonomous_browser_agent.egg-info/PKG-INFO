@@ -1,0 +1,163 @@
+Metadata-Version: 2.4
+Name: autonomous-browser-agent
+Version: 0.1.0
+Summary: Autonomous AI agent that controls a visible browser via async Playwright and tool calling
+Author: You
+Requires-Python: >=3.10
+Description-Content-Type: text/markdown
+Requires-Dist: playwright>=1.42.0
+Requires-Dist: openai>=1.40.0
+Requires-Dist: pydantic>=2.6.0
+Requires-Dist: rich>=13.7.0
+Requires-Dist: python-dotenv>=1.0.0
+
+# Autonomous Browser Agent (async Playwright + tool calling)
+
+Репозиторий содержит реализацию *автономного* AI-агента, который управляет **видимым** браузером (не headless), принимает **один текстовый запрос** и решает новые многошаговые задачи, выбирая действия на каждом шаге по состоянию страницы.
+
+Ключевое:
+- **нет хардкодов** селекторов/XPath/URL и **нет заранее написанных сценариев** под конкретные сайты
+- агент ориентируется на **снимок видимого DOM/доступного дерева** и находит элементы по роли/тексту/aria/семантике
+- весь контроль построен на **tool/function calling** (в логе видно `tool` + аргументы)
+
+## Почему Playwright
+Playwright предоставляет полноценный **async API для asyncio**, работает с Chromium/Firefox/WebKit, имеет автоожидания и устойчив к динамическим страницам.
+
+---
+
+## Быстрый старт
+
+### 1) Установка
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install -U pip
+pip install -e .
+playwright install
+```
+
+### 2) Переменные окружения
+Создайте `.env` в корне:
+
+```bash
+OPENAI_API_KEY=...        # ключ
+OPENAI_MODEL=gpt-5.2      # любая tool-calling модель
+```
+
+### 3) Запуск
+
+```bash
+ab-agent
+```
+
+Откроется **видимый** Chromium и рядом терминал-чат. Введите задачу одной строкой.
+
+---
+
+## Архитектура
+
+### Компоненты
+
+- `BrowserController` (Playwright async): вкладки/навигация/скролл/ожидания/клики/ввод.
+- `ToolRouter`: единая точка логирования tool calls (имя + аргументы) и возврата результатов.
+- `AutonomousAgent`: основной цикл **Plan → Act → Observe → Reflect** (advanced pattern).
+- `TaskMemory`: рабочая память, заметки, прогресс, сжатие контекста.
+
+### Tool calling (обязательные инструменты)
+Реализованы функции:
+- `browser_open(url?)`
+- `browser_navigate(url)`
+- `browser_snapshot()` → список видимых элементов (роль, текст/имя, атрибуты, bbox)
+- `browser_click(target)` → target = кандидат из snapshot (id)
+- `browser_type(target, text)`
+- `browser_scroll(direction, amount)`
+- `browser_wait(mode, timeout_ms)`
+- `browser_extract(query)` → структурированное извлечение
+- `browser_new_tab()` / `browser_switch_tab(index)`
+- `ask_user(question)`
+
+Все вызовы печатаются в терминал: `TOOL browser_click { ... }`.
+
+---
+
+## Advanced pattern (видно в логах)
+
+Используется **Plan-Act-Reflect**:
+1) **PLAN**: план на 2–5 шагов.
+2) **ACT/OBSERVE**: вызов инструмента и наблюдение.
+3) **REFLECT**: корректировка плана.
+
+Дополнительно встроен **self-verification**: перед финальным ответом агент делает повторное извлечение и сверяет ограничения.
+
+---
+
+## Контекст и сжатие
+
+`TaskMemory` хранит:
+- цель/ограничения
+- прогресс и «что уже сделано»
+- заметки (key facts)
+- найденные варианты (ссылки/цены/даты)
+- список вкладок и их назначение
+
+Если задача длинная, агент не хранит полный текст страницы — вместо этого добавляет краткие заметки и продолжает.
+
+---
+
+## Политика безопасных действий
+
+Любые потенциально необратимые действия требуют явного подтверждения через `ask_user("Подтвердить? Да/Нет")`:
+- оплата/покупка
+- отправка заявки/формы
+- публикация/удаление
+- изменение настроек аккаунта
+
+Гард включается автоматически (по признакам риска в тексте/роли элемента).
+
+---
+
+## Демо-видео (требование задания)
+
+Многошаговый сценарий без оплаты (поиск → фильтры → сравнение → итог), например:
+
+> «Найди 3 варианта билетов Берлин—Париж на следующие выходные и выпиши самые дешёвые»
+
+### Как записать
+1) Откройте OBS Studio.
+2) Разместите рядом браузер и терминал.
+3) Запишите: ввод задачи одной строкой + автономная работа + итог.
+
+Памятка: `scripts/demo_checklist.md`.
+
+---
+
+## Чеклист приёмки
+- [x] Видимый браузер и агент управляет им.
+- [x] Ввод задачи текстом из терминала.
+- [x] Автономная работа, решения на каждом шаге.
+- [x] Нет хардкодов селекторов/URL/сценариев.
+- [x] Контекст + сжатие.
+- [x] Advanced pattern отражён в логах.
+- [x] Логи tool calls + аргументы.
+- [x] Стоп перед необратимыми действиями (ask_user).
+- [ ] Видео записано (записывается локально).
+
+---
+
+## Структура проекта
+
+```
+src/ab_agent/
+  main.py
+  agent/core.py
+  agent/memory.py
+  agent/prompts.py
+  agent/llm.py
+  tools/browser.py
+  tools/router.py
+  tools/schemas.py
+  utils/logging.py
+scripts/
+  demo_checklist.md
+```
